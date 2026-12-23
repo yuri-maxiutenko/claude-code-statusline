@@ -9,6 +9,7 @@ and this project uses [Calendar Versioning](https://calver.org/) (`YYYY.MM.DD`, 
 
 ### Added
 - The model's context window size, first in its parentheses: `Opus 5.6 (1M, high)`. `--hide size` leaves it out. Model names that already end in the size, such as `Sonnet 4.6 (1M context)`, show it once.
+- The auto-compact window after the usage percentage, when it's smaller than the model's context window: `46% of 400k`. Claude Code measures the percentage against it since 2.1.336. It's worked out from the token count and percentage, since Claude Code doesn't send it. `--hide window` leaves it out.
 
 ### Fixed
 - The subscription plan is also left out on Bedrock's Mantle endpoint, Claude Platform on AWS and Claude Models on Google Cloud, which bill separately from it.

@@ -96,6 +96,30 @@ fn tokens(count: f64) -> Option<String> {
     }
 }
 
+/// The auto-compact window, when it's smaller than the model's context `size`.
+/// Claude Code doesn't send it, only the tokens `used` and the whole-number
+/// percentage of the window they fill. Rounding leaves a range of windows that
+/// fit, so this takes the roundest one, as windows are set to round numbers.
+/// None while the range still reaches `size` or holds several multiples of 100k.
+fn compact_window(used: f64, pct: i64, size: f64) -> Option<f64> {
+    // From 100% the percentage may be capped, and says nothing about the window
+    if used <= 0.0 || !(1..100).contains(&pct) {
+        return None;
+    }
+    let pct = pct as f64;
+    let low = used * 100.0 / (pct + 0.5);
+    let high = used * 100.0 / (pct - 0.5);
+    if high >= size || (high / 100_000.0).floor() - (low / 100_000.0).ceil() >= 1.0 {
+        return None;
+    }
+    let estimate = used * 100.0 / pct;
+    [100_000.0, 50_000.0, 10_000.0]
+        .into_iter()
+        .map(|step| (estimate / step).round() * step)
+        .find(|window| (low..=high).contains(window))
+        .or(Some(estimate))
+}
+
 /// Replaces the home directory with `~`. Paths are case-insensitive only on
 /// Windows, and the next character must be a separator so /home/al doesn't
 /// match /home/alex.
@@ -231,6 +255,15 @@ pub fn render(input: &Value, env: &Env) -> String {
             paint(color, &on),
             paint(color, &format!("{pct}%"))
         ));
+
+        // What the percentage is of, unless that's the size by the model
+        if !hidden.window
+            && let Some(tokens_used) = number(input, "/context_window/total_input_tokens")
+            && let Some(size) = number(input, "/context_window/context_window_size")
+            && let Some(window) = compact_window(tokens_used, pct, size).and_then(tokens)
+        {
+            parts.push(paint(90, &format!("of {window}")));
+        }
     }
 
     // Session cost, when Claude Code reports one
@@ -337,7 +370,11 @@ mod tests {
             "effort": {"level": "high"},
             "fast_mode": false,
             "workspace": {"current_dir": "C:\\Users\\alex\\src\\app"},
-            "context_window": {"used_percentage": 45.5, "context_window_size": 1000000},
+            "context_window": {
+                "used_percentage": 45.5,
+                "total_input_tokens": 184000,
+                "context_window_size": 1000000
+            },
             "cost": {"total_cost_usd": 1.235},
             "rate_limits": {
                 "five_hour": {"used_percentage": 92.4, "resets_at": 1738408040},
@@ -347,7 +384,7 @@ mod tests {
         let expected = concat!(
             "\x1b[33mOpus 5.5 (1M, high)\x1b[0m ",
             "\x1b[33m\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\x1b[0m",
-            "\x1b[90m\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\x1b[0m \x1b[33m46%\x1b[0m ",
+            "\x1b[90m\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\x1b[0m \x1b[33m46%\x1b[0m \x1b[90mof 400k\x1b[0m ",
             "\x1b[32m$1.24\x1b[0m \x1b[36mMax 5x\x1b[0m \x1b[31m5h:92%\x1b[0m \x1b[90m\u{21bb}2h14m\x1b[0m ",
             "\x1b[37m7d:30%\x1b[0m \x1b[90m\u{21bb}3d4h\x1b[0m\n",
             "\x1b[34m~\\src\\app\x1b[0m \x1b[32m(master*+ \u{2191}2)\x1b[0m",
@@ -373,7 +410,11 @@ mod tests {
             "fast_mode": true,
             "output_style": {"name": "Explanatory"},
             "workspace": {"current_dir": "/w"},
-            "context_window": {"used_percentage": 50, "context_window_size": 200000},
+            "context_window": {
+                "used_percentage": 50,
+                "total_input_tokens": 50000,
+                "context_window_size": 200000
+            },
             "cost": {"total_cost_usd": 1},
             "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": 1738400600}}
         }"#;
@@ -389,7 +430,7 @@ mod tests {
                 },
             ))
         };
-        let bar = "\u{2588}".repeat(5) + &"\u{2591}".repeat(5) + " 50%";
+        let bar = "\u{2588}".repeat(5) + &"\u{2591}".repeat(5) + " 50% of 100k";
 
         assert_eq!(
             show(Hidden::default(), "main"),
@@ -409,6 +450,11 @@ mod tests {
             ..Hidden::default()
         };
         assert_eq!(show(none, "main"), "Opus 5h:10%\n/w (main)");
+        let window = Hidden {
+            window: true,
+            ..Hidden::default()
+        };
+        assert!(show(window, "main").contains(" 50% $1.00 "));
         let first = Hidden {
             effort: true,
             limits: true,
@@ -542,6 +588,37 @@ mod tests {
             first_line(r#"{"context_window":{"context_window_size":200000}}"#),
             ""
         );
+    }
+
+    #[test]
+    fn compact_window_is_recovered_from_the_rounded_percentage() {
+        let window = |used: f64, pct: i64| compact_window(used, pct, 1_000_000.0);
+        // Sent by Claude Code 2.1.357 for --autocompact 400k and 150k
+        assert_eq!(window(38_540.0, 10), Some(400_000.0));
+        assert_eq!(window(38_200.0, 25), Some(150_000.0));
+        // No round number fits: the plain estimate
+        assert_eq!(window(330_300.0, 90), Some(367_000.0));
+
+        // The full window, or too early to rule it out
+        assert_eq!(window(460_000.0, 46), None);
+        assert_eq!(window(38_540.0, 4), None);
+        // 600k and 700k both fit
+        assert_eq!(window(38_540.0, 6), None);
+        assert_eq!(window(38_540.0, 0), None);
+        assert_eq!(window(0.0, 10), None);
+        assert_eq!(window(450_000.0, 100), None);
+    }
+
+    #[test]
+    fn compact_windows_in_100k_steps_are_never_wrong() {
+        for expected in (1..=10).map(|n| f64::from(n) * 100_000.0) {
+            for used in (1_000..expected as i64).step_by(1_000) {
+                let pct = (used as f64 * 100.0 / expected).round() as i64;
+                if let Some(window) = compact_window(used as f64, pct, 1_000_000.0) {
+                    assert_eq!(window, expected, "{used} tokens at {pct}%");
+                }
+            }
+        }
     }
 
     #[test]

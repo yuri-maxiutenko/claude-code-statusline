@@ -7,12 +7,17 @@ use std::ffi::OsString;
 type Segment = (&'static str, &'static str, fn(&mut Hidden) -> &mut bool);
 
 /// Every segment, in display order. This is the one list to extend.
-const SEGMENTS: [Segment; 11] = [
+const SEGMENTS: [Segment; 12] = [
     ("size", "the model's context window size", |h| &mut h.size),
     ("effort", "the effort level", |h| &mut h.effort),
     ("fast", "the fast mode tag", |h| &mut h.fast),
     ("style", "the output style", |h| &mut h.style),
     ("context", "the context usage bar", |h| &mut h.context),
+    (
+        "window",
+        "only the auto-compact window after the bar",
+        |h| &mut h.window,
+    ),
     ("cost", "the session cost", |h| &mut h.cost),
     (
         "plan",
@@ -41,7 +46,9 @@ pub struct Hidden {
     pub effort: bool,
     pub fast: bool,
     pub style: bool,
+    /// The usage bar, and the auto-compact window with it
     pub context: bool,
+    pub window: bool,
     pub cost: bool,
     pub plan: bool,
     /// The 5h / 7d percentages, and their countdowns with them
@@ -188,6 +195,7 @@ mod tests {
                 fast: true,
                 style: true,
                 context: true,
+                window: true,
                 cost: true,
                 plan: true,
                 limits: true,
