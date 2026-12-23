@@ -7,7 +7,8 @@ use std::ffi::OsString;
 type Segment = (&'static str, &'static str, fn(&mut Hidden) -> &mut bool);
 
 /// Every segment, in display order. This is the one list to extend.
-const SEGMENTS: [Segment; 10] = [
+const SEGMENTS: [Segment; 11] = [
+    ("size", "the model's context window size", |h| &mut h.size),
     ("effort", "the effort level", |h| &mut h.effort),
     ("fast", "the fast mode tag", |h| &mut h.fast),
     ("style", "the output style", |h| &mut h.style),
@@ -35,6 +36,8 @@ const SEGMENTS: [Segment; 10] = [
 /// Which segments to leave out; everything is shown by default.
 #[derive(Debug, Default, PartialEq, Clone, Copy)]
 pub struct Hidden {
+    /// The model's context window size; `context` is the usage bar
+    pub size: bool,
     pub effort: bool,
     pub fast: bool,
     pub style: bool,
@@ -180,6 +183,7 @@ mod tests {
         assert_eq!(
             all,
             Hidden {
+                size: true,
                 effort: true,
                 fast: true,
                 style: true,
