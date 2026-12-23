@@ -193,15 +193,15 @@ pub fn render(input: &Value, env: &Env) -> String {
     // bar's percentage is of the auto-compact window, which can be smaller.
     if let Some(mut model) = text(input, "/model/display_name") {
         let mut details = Vec::new();
-        if !hidden.size
-            && let Some(size) =
-                number(input, "/context_window/context_window_size").and_then(tokens)
-        {
-            // Some names already end in the size: "Sonnet 4.6 (1M context)"
+        if let Some(size) = number(input, "/context_window/context_window_size").and_then(tokens) {
+            // Some names already end in the size: "Sonnet 4.6 (1M context)".
+            // Hiding the size takes it out of those too
             model = model
                 .strip_suffix(&format!(" ({size} context)"))
                 .unwrap_or(model);
-            details.push(size);
+            if !hidden.size {
+                details.push(size);
+            }
         }
         if !hidden.effort
             && let Some(level) = text(input, "/effort/level")
@@ -583,6 +583,18 @@ mod tests {
             model("Sonnet 4.6 (1M context)", "null"),
             "Sonnet 4.6 (1M context)"
         );
+        // Hiding the size takes it out of the name as well
+        let named = r#"{
+            "model": {"display_name": "Sonnet 4.6 (1M context)"},
+            "effort": {"level": "high"},
+            "context_window": {"context_window_size": 1000000}
+        }"#;
+        let hidden = Hidden {
+            size: true,
+            ..Hidden::default()
+        };
+        let out = plain(&render(&input(named), &Env { hidden, ..env() }));
+        assert_eq!(out.lines().next(), Some("Sonnet 4.6 (high)"));
         // Nothing to attach it to without a model
         assert_eq!(
             first_line(r#"{"context_window":{"context_window_size":200000}}"#),
