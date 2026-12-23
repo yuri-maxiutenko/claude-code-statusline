@@ -5,16 +5,16 @@ A fast, cross-platform [status line](https://code.claude.com/docs/en/statusline)
 ![Sample status line](docs/sample.svg)
 
 ```text
-Opus 5.5 (high) █████░░░░░ 46% $1.24 Max 5x 5h:23% ↻2h14m 7d:41% ↻3d4h
+Opus 5.6 (1M, high) █████░░░░░ 46% $1.24 Max 5x 5h:23% ↻2h14m 7d:41% ↻3d4h
 ~/source/repos/my-app (master*+ ↑2)
 ```
 
 ## What it shows
 
 **First line**
-- The model, with the effort level in parentheses, plus `fast` when fast mode is on: `Opus 5.5 (high, fast)`, or `Opus 5.5 (fast)` when there's no effort level.
+- The model, with its context window size and the effort level in parentheses, plus `fast` when fast mode is on: `Opus 5.6 (1M, high, fast)`.
 - The output style, only when it isn't `default`.
-- Context window usage as a 10-cell bar and a percentage: green up to 40%, amber above 40%, red above 90%.
+- Context usage as a 10-cell bar and a percentage: green up to 40%, amber above 40%, red above 90%. Since Claude Code 2.1.336 the percentage is of your [auto-compact window](https://code.claude.com/docs/en/model-config#context-window-and-auto-compaction), not of the model's full context window. By default a 1M model compacts near 400K tokens, so 50% there means about 200K tokens. With auto-compact off, and in older versions, it's of the full window.
 - The session cost in USD, rounded to cents half away from zero on the amount Claude Code reports, so `0.145` shows as `$0.15`. Rounding the binary floating-point value instead, as most formatters do, would show `$0.14`.
 - Your Claude subscription plan, such as `Pro` or `Max 5x`. Claude Code doesn't send the plan to status lines, so it's read from the account details Claude Code keeps in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`). That file isn't a documented interface, so if a Claude Code update changes it, the plan is left out until this tool catches up. Signed in with an API key, there's no plan to show, and on a cloud provider (`CLAUDE_CODE_USE_BEDROCK`, `_MANTLE`, `_VERTEX`, `_FOUNDRY`, `_ANTHROPIC_AWS` or `_ANTHROPIC_GOOGLE_CLOUD`) the plan is left out, since those sessions don't use it.
 - Claude.ai subscription rate limits for the 5-hour and 7-day windows, red above 90%, each followed by the time left until the window resets (`↻2h14m` or `↻3d4h`, rounded up so it never under-reports). The countdown only moves when Claude Code re-runs the status line, which it does on activity but not while the session sits idle. To keep it current while idle, add `"refreshInterval": 60` to the `statusLine` setting.
@@ -70,6 +70,7 @@ To leave segments out, pass `--hide` with a comma-separated list in the `command
 
 | Segment | What it hides |
 |---|---|
+| `size` | The context window size in the model's parentheses |
 | `effort` | The effort level in the model's parentheses |
 | `fast` | The `fast` tag in the model's parentheses |
 | `style` | The output style |

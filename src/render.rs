@@ -82,6 +82,20 @@ pub fn money(amount: f64) -> String {
     format!("{sign}{int}.{cents}")
 }
 
+/// A token count the way Claude Code writes window sizes: `200k`, `1M`, `1.5M`.
+/// None when it rounds to nothing.
+fn tokens(count: f64) -> Option<String> {
+    let thousands = (count / 1_000.0).round();
+    if thousands < 1.0 {
+        None
+    } else if thousands < 1_000.0 {
+        Some(format!("{thousands}k"))
+    } else {
+        // Display drops a zero fraction, so 1.0 shows as 1
+        Some(format!("{}M", (thousands / 100.0).round() / 10.0))
+    }
+}
+
 /// Replaces the home directory with `~`. Paths are case-insensitive only on
 /// Windows, and the next character must be a separator so /home/al doesn't
 /// match /home/alex.
@@ -150,19 +164,33 @@ pub fn render(input: &Value, env: &Env) -> String {
     } = *env;
     let mut parts = Vec::new();
 
-    // Model, with the effort level and fast mode in parentheses
-    if let Some(model) = text(input, "/model/display_name") {
-        let effort = if hidden.effort {
-            None
+    // Model, with its context window size, the effort level and fast mode in
+    // parentheses. The size sits here rather than by the usage bar because the
+    // bar's percentage is of the auto-compact window, which can be smaller.
+    if let Some(mut model) = text(input, "/model/display_name") {
+        let mut details = Vec::new();
+        if !hidden.size
+            && let Some(size) =
+                number(input, "/context_window/context_window_size").and_then(tokens)
+        {
+            // Some names already end in the size: "Sonnet 4.6 (1M context)"
+            model = model
+                .strip_suffix(&format!(" ({size} context)"))
+                .unwrap_or(model);
+            details.push(size);
+        }
+        if !hidden.effort
+            && let Some(level) = text(input, "/effort/level")
+        {
+            details.push(level.to_string());
+        }
+        if !hidden.fast && flag(input, "/fast_mode") {
+            details.push("fast".to_string());
+        }
+        let label = if details.is_empty() {
+            model.to_string()
         } else {
-            text(input, "/effort/level")
-        };
-        let fast = !hidden.fast && flag(input, "/fast_mode");
-        let label = match (effort, fast) {
-            (Some(level), true) => format!("{model} ({level}, fast)"),
-            (Some(level), false) => format!("{model} ({level})"),
-            (None, true) => format!("{model} (fast)"),
-            (None, false) => model.to_string(),
+            format!("{model} ({})", details.join(", "))
         };
         parts.push(paint(33, &label));
     }
@@ -174,7 +202,8 @@ pub fn render(input: &Value, env: &Env) -> String {
         parts.push(paint(37, style));
     }
 
-    // Context usage, drawn as a bar with the consumed share filled in
+    // Context usage, drawn as a bar with the consumed share filled in. It counts
+    // against the auto-compact window (the model's full one before 2.1.336).
     if !hidden.context
         && let Some(used) = number(input, "/context_window/used_percentage")
     {
@@ -308,7 +337,7 @@ mod tests {
             "effort": {"level": "high"},
             "fast_mode": false,
             "workspace": {"current_dir": "C:\\Users\\alex\\src\\app"},
-            "context_window": {"used_percentage": 45.5},
+            "context_window": {"used_percentage": 45.5, "context_window_size": 1000000},
             "cost": {"total_cost_usd": 1.235},
             "rate_limits": {
                 "five_hour": {"used_percentage": 92.4, "resets_at": 1738408040},
@@ -316,7 +345,7 @@ mod tests {
             }
         }"#;
         let expected = concat!(
-            "\x1b[33mOpus 5.5 (high)\x1b[0m ",
+            "\x1b[33mOpus 5.5 (1M, high)\x1b[0m ",
             "\x1b[33m\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\x1b[0m",
             "\x1b[90m\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\x1b[0m \x1b[33m46%\x1b[0m ",
             "\x1b[32m$1.24\x1b[0m \x1b[36mMax 5x\x1b[0m \x1b[31m5h:92%\x1b[0m \x1b[90m\u{21bb}2h14m\x1b[0m ",
@@ -344,7 +373,7 @@ mod tests {
             "fast_mode": true,
             "output_style": {"name": "Explanatory"},
             "workspace": {"current_dir": "/w"},
-            "context_window": {"used_percentage": 50},
+            "context_window": {"used_percentage": 50, "context_window_size": 200000},
             "cost": {"total_cost_usd": 1},
             "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": 1738400600}}
         }"#;
@@ -364,9 +393,12 @@ mod tests {
 
         assert_eq!(
             show(Hidden::default(), "main"),
-            format!("Opus (high, fast) Explanatory {bar} $1.00 Pro 5h:10% \u{21bb}10m\n/w (main)")
+            format!(
+                "Opus (200k, high, fast) Explanatory {bar} $1.00 Pro 5h:10% \u{21bb}10m\n/w (main)"
+            )
         );
         let none = Hidden {
+            size: true,
             effort: true,
             fast: true,
             style: true,
@@ -385,7 +417,7 @@ mod tests {
         };
         assert_eq!(
             show(first, "main"),
-            format!("Opus (fast) Explanatory {bar} $1.00 Pro\n(main)")
+            format!("Opus (200k, fast) Explanatory {bar} $1.00 Pro\n(main)")
         );
         // Hiding only dir keeps the second line, even outside a repo
         let dir = || Hidden {
@@ -482,6 +514,46 @@ mod tests {
             "Opus"
         );
         assert_eq!(first_line(r#"{"fast_mode":true}"#), "");
+    }
+
+    #[test]
+    fn context_size_leads_the_parentheses() {
+        let model = |name: &str, size: &str| {
+            first_line(&format!(
+                r#"{{"model":{{"display_name":"{name}"}},"context_window":{{"context_window_size":{size}}}}}"#
+            ))
+        };
+        assert_eq!(model("Opus 5.6", "1000000"), "Opus 5.6 (1M)");
+        assert_eq!(model("Sonnet 4.6", "200000"), "Sonnet 4.6 (200k)");
+        for size in ["null", "0", "-5", r#""1M""#] {
+            assert_eq!(model("Opus 5.6", size), "Opus 5.6", "size {size}");
+        }
+        // Claude Code puts the size in some names itself; it's shown once
+        assert_eq!(
+            model("Sonnet 4.6 (1M context)", "1000000"),
+            "Sonnet 4.6 (1M)"
+        );
+        assert_eq!(
+            model("Sonnet 4.6 (1M context)", "null"),
+            "Sonnet 4.6 (1M context)"
+        );
+        // Nothing to attach it to without a model
+        assert_eq!(
+            first_line(r#"{"context_window":{"context_window_size":200000}}"#),
+            ""
+        );
+    }
+
+    #[test]
+    fn token_counts_are_shortened() {
+        let short = |count: f64| tokens(count).unwrap_or_default();
+        assert_eq!(short(400.0), "");
+        assert_eq!(short(128_000.0), "128k");
+        assert_eq!(short(262_144.0), "262k");
+        assert_eq!(short(999_999.0), "1M");
+        assert_eq!(short(1_048_576.0), "1M");
+        assert_eq!(short(1_500_000.0), "1.5M");
+        assert_eq!(short(10_000_000.0), "10M");
     }
 
     #[test]
