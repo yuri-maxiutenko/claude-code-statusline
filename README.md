@@ -71,7 +71,7 @@ To leave segments out, pass `--hide` with a comma-separated list in the `command
 
 | Segment | What it hides |
 |---|---|
-| `size` | The context window size in the model's parentheses |
+| `size` | The context window size in the model's parentheses, or in its name (`Sonnet 4.6 (1M context)`) |
 | `effort` | The effort level in the model's parentheses |
 | `fast` | The `fast` tag in the model's parentheses |
 | `style` | The output style |
