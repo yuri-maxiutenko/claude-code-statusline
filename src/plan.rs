@@ -28,10 +28,13 @@ struct Account {
 /// token whatever account is signed in, so a leftover `oauthAccount` would show
 /// a plan that doesn't apply. `ANTHROPIC_API_KEY` isn't one of them: it's often
 /// exported for other tools and declined in Claude Code.
-const PROVIDER_VARS: [&str; 3] = [
+const PROVIDER_VARS: [&str; 6] = [
     "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_MANTLE",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
 ];
 
 /// Whether the session runs on a cloud provider rather than a Claude
@@ -156,6 +159,15 @@ mod tests {
         assert!(on_cloud_provider(only("CLAUDE_CODE_USE_BEDROCK", "1")));
         assert!(on_cloud_provider(only("CLAUDE_CODE_USE_VERTEX", "true")));
         assert!(on_cloud_provider(only("CLAUDE_CODE_USE_FOUNDRY", " Yes ")));
+        assert!(on_cloud_provider(only("CLAUDE_CODE_USE_MANTLE", "1")));
+        assert!(on_cloud_provider(only(
+            "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+            "1"
+        )));
+        assert!(on_cloud_provider(only(
+            "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+            "1"
+        )));
         assert!(!on_cloud_provider(only("CLAUDE_CODE_USE_BEDROCK", "0")));
         assert!(!on_cloud_provider(only("CLAUDE_CODE_USE_BEDROCK", "")));
         assert!(!on_cloud_provider(only("ANTHROPIC_API_KEY", "sk-test")));

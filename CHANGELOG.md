@@ -7,6 +7,9 @@ and this project uses [Calendar Versioning](https://calver.org/) (`YYYY.MM.DD`, 
 
 ## [Unreleased]
 
+### Fixed
+- The subscription plan is also left out on Bedrock's Mantle endpoint, Claude Platform on AWS and Claude Models on Google Cloud, which bill separately from it.
+
 ## [2026.10.28.2]
 
 ### Added
