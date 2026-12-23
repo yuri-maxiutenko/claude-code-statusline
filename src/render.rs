@@ -96,6 +96,20 @@ fn tokens(count: f64) -> Option<String> {
     }
 }
 
+/// Input tokens in the context as of the last response, cached ones included:
+/// what `used_percentage` counts. `total_input_tokens` holds the same sum, but
+/// was a running total for the session before Claude Code 2.1.132.
+fn context_tokens(input: &Value) -> f64 {
+    [
+        "input_tokens",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    ]
+    .iter()
+    .filter_map(|name| number(input, &format!("/context_window/current_usage/{name}")))
+    .sum()
+}
+
 /// The auto-compact window, when it's smaller than the model's context `size`.
 /// Claude Code doesn't send it, only the tokens `used` and the whole-number
 /// percentage of the window they fill. Rounding leaves a range of windows that
@@ -258,9 +272,8 @@ pub fn render(input: &Value, env: &Env) -> String {
 
         // What the percentage is of, unless that's the size by the model
         if !hidden.window
-            && let Some(tokens_used) = number(input, "/context_window/total_input_tokens")
             && let Some(size) = number(input, "/context_window/context_window_size")
-            && let Some(window) = compact_window(tokens_used, pct, size).and_then(tokens)
+            && let Some(window) = compact_window(context_tokens(input), pct, size).and_then(tokens)
         {
             parts.push(paint(90, &format!("of {window}")));
         }
@@ -372,7 +385,12 @@ mod tests {
             "workspace": {"current_dir": "C:\\Users\\alex\\src\\app"},
             "context_window": {
                 "used_percentage": 45.5,
-                "total_input_tokens": 184000,
+                "current_usage": {
+                    "input_tokens": 1000,
+                    "output_tokens": 500,
+                    "cache_creation_input_tokens": 3000,
+                    "cache_read_input_tokens": 180000
+                },
                 "context_window_size": 1000000
             },
             "cost": {"total_cost_usd": 1.235},
@@ -412,7 +430,7 @@ mod tests {
             "workspace": {"current_dir": "/w"},
             "context_window": {
                 "used_percentage": 50,
-                "total_input_tokens": 50000,
+                "current_usage": {"input_tokens": 50000},
                 "context_window_size": 200000
             },
             "cost": {"total_cost_usd": 1},
@@ -619,6 +637,23 @@ mod tests {
         assert_eq!(window(38_540.0, 0), None);
         assert_eq!(window(0.0, 10), None);
         assert_eq!(window(450_000.0, 100), None);
+    }
+
+    #[test]
+    fn compact_window_ignores_the_session_token_total() {
+        // Before 2.1.132 total_input_tokens could be below the current context
+        let line = |usage: &str| {
+            first_line(&format!(
+                r#"{{"context_window":{{"used_percentage":40,"total_input_tokens":5000,
+                "context_window_size":200000,"current_usage":{usage}}}}}"#
+            ))
+        };
+        let bar = "\u{2588}".repeat(4) + &"\u{2591}".repeat(6) + " 40%";
+        let full = r#"{"input_tokens":2000,"cache_read_input_tokens":78000}"#;
+        assert_eq!(line(full), bar);
+        assert_eq!(line("null"), bar);
+        let compact = r#"{"input_tokens":2000,"cache_read_input_tokens":38000}"#;
+        assert_eq!(line(compact), format!("{bar} of 100k"));
     }
 
     #[test]
