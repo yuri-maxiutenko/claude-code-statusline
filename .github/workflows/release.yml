@@ -52,7 +52,9 @@ jobs:
             os: windows-latest
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
-          # Intel, because GitHub is short of arm64 runners, and jobs time out in the queue
+          # Temporary: Intel, because GitHub is short of arm64 runners, and jobs time out in the
+          # queue. Once that's over, go back to macos-latest and cross-compile x86_64 instead:
+          # https://github.com/orgs/community/discussions/211885
           - target: aarch64-apple-darwin
             os: macos-26-intel
             cross: true
@@ -91,6 +93,11 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target "$TARGET"
         shell: bash
+
+      # Apple silicon won't start a binary without a valid signature, and this one never runs here
+      - name: Verify signature (macOS arm64)
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: codesign --verify --strict --verbose "target/$TARGET/release/claude-code-statusline"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
