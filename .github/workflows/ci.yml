@@ -31,11 +31,12 @@ jobs:
         run: cargo fmt --check
 
   # Clippy runs on every OS so platform-specific code (#[cfg(windows)]) is linted too
+  # macOS runs on Intel because GitHub is short of arm64 runners, and jobs time out in the queue
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
